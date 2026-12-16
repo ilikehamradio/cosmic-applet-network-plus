@@ -1,0 +1,197 @@
+# Builds the applet and the editor once, on Ubuntu 24.04 (the oldest glibc of
+# the distros served), packages that build as .pkg.tar.zst (Arch, Artix,
+# CachyOS), .deb and .rpm, and installs each package on its distros to check
+# it before anything is published.
+#
+# When it runs:
+# - Pushing a tag v<version> (e.g. v0.1.0, or v0.1.0-2 to republish the same
+#   version) builds, tests and publishes a GitHub release with checksums and
+#   build provenance attestations.
+# - Every push to master builds and tests packages (release 0), kept as
+#   workflow artifacts only.
+# - By hand for an existing tag, with or without publishing.
+
+name: Packages
+
+on:
+  push:
+    branches: [master]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build, v<version>[-<release>] (e.g. v0.1.0)"
+        required: true
+      release:
+        description: "Publish the packages as a GitHub release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+env:
+  NFPM_VERSION: 2.49.2
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - id: v
+        name: Version
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_RELEASE: ${{ inputs.release }}
+        run: |
+          crate=$(sed -n 's/^version = "\(.*\)"/\1/p' cosmic-applet-network-plus/Cargo.toml | head -1)
+          if [[ $EVENT == push && $REF_TYPE == branch ]]; then
+            tag="v$crate-0" publish=false
+          else
+            tag=${INPUT_TAG:-$REF_NAME} publish=true
+            [[ $EVENT == workflow_dispatch ]] && publish=$INPUT_RELEASE
+          fi
+          if [[ ! $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)(-([0-9]+))?$ ]]; then
+            echo "::error::Tag '$tag' is not of the form v<version>[-<release>]"
+            exit 1
+          fi
+          version=${BASH_REMATCH[1]} release=${BASH_REMATCH[3]:-1}
+          if [[ $version != "$crate" ]]; then
+            echo "::error::Tag $tag does not match the crate version $crate"
+            exit 1
+          fi
+          {
+            echo "VERSION=$version"
+            echo "RELEASE=$release"
+          } >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "release=$publish" >> "$GITHUB_OUTPUT"
+
+      - name: System dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libdbus-1-dev pkg-config
+
+      - name: Build
+        # rustc comes from rustup, as rust-toolchain.toml names it
+        run: cargo build --release --locked
+
+      - name: nfpm
+        run: |
+          deb=nfpm_${NFPM_VERSION}_amd64.deb
+          base=https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION
+          curl -fsSLO "$base/$deb"
+          curl -fsSLO "$base/checksums.txt"
+          grep " $deb\$" checksums.txt | sha256sum -c -
+          sudo dpkg -i "$deb"
+
+      - name: Package
+        run: |
+          mkdir dist
+          for packager in archlinux deb rpm; do
+            nfpm package -f packaging/nfpm.yaml -p "$packager" -t dist/
+          done
+          ls -la dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: dist/*
+          if-no-files-found: error
+
+  # Installs each package with its distro's package manager, which pulls in
+  # the dependencies it names, and runs the programs as far as they go
+  # without a desktop session
+  install-test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: arch
+            image: archlinux:latest
+            install: pacman -Syu --noconfirm --disable-download-timeout && pacman -U --noconfirm dist/*.pkg.tar.zst
+          - distro: artix
+            image: artixlinux/artixlinux:latest
+            install: pacman -Syu --noconfirm --disable-download-timeout && pacman -U --noconfirm dist/*.pkg.tar.zst
+          - distro: cachyos
+            image: cachyos/cachyos:latest
+            install: pacman -Syu --noconfirm --disable-download-timeout && pacman -U --noconfirm dist/*.pkg.tar.zst
+          - distro: ubuntu-24.04
+            image: ubuntu:24.04
+            install: apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ./dist/*.deb
+          - distro: fedora
+            image: fedora:latest
+            install: dnf -y install --setopt=install_weak_deps=False ./dist/*.rpm
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: dist
+
+      - name: Install
+        run: |
+          # Mirrors drop out at times: retry, clearing half-downloaded files
+          for try in 1 2 3 4; do
+            sh -c '${{ matrix.install }}' && exit 0
+            rm -f /var/cache/pacman/pkg/*.part 2>/dev/null
+            sleep 20
+          done
+          exit 1
+
+      - name: Run
+        run: |
+          set -e
+          test -x /usr/bin/cosmic-applet-network-plus
+          test -x /usr/share/cosmic-connection-editor/nm-connection-editor
+          grep -q '^X-CosmicApplet=true' /usr/share/applications/io.github.ilikehamradio.CosmicAppletNetworkPlus.desktop
+          # Every library they link is installed ("!" would not stop set -e)
+          for bin in cosmic-applet-network-plus cosmic-connection-editor; do
+            if ldd "/usr/bin/$bin" | grep 'not found'; then exit 1; fi
+          done
+          cosmic-connection-editor --help | grep -q 'Usage'
+
+  release:
+    if: needs.build.outputs.release == 'true'
+    needs: [build, install-test]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: dist
+
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+
+      - uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: dist/*
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Network+ ${TAG#v}" \
+            --notes "Network+ applet for COSMIC and cosmic-connection-editor, ${TAG#v}. Unofficial; not made or supported by System76. See the README to install and to verify these files." \
+            dist/*

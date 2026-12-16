@@ -1,0 +1,14 @@
+#!/bin/sh
+# Installed as /usr/local/bin/nm-connection-editor, ahead of /usr/bin on PATH,
+# so programs that run nm-connection-editor to edit one connection (COSMIC
+# Settings among them) get cosmic-connection-editor. Everything else, such as
+# creating a connection (--type=... -c), goes to the real one.
+REAL="${NM_CONNECTION_EDITOR:-/usr/bin/nm-connection-editor}"
+COSMIC="${COSMIC_CONNECTION_EDITOR:-/usr/bin/cosmic-connection-editor}"
+
+if [ "$#" -eq 1 ] && [ -x "$COSMIC" ]; then
+    case "$1" in
+        --edit=?*) exec "$COSMIC" "$1" ;;
+    esac
+fi
+exec "$REAL" "$@"

@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Network+
+Comment=Manage network connections: disconnect, details, VPN logins, hotspot and more
+Exec=cosmic-applet-network-plus
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Network;Wi-Fi;VPN;
+Icon=io.github.ilikehamradio.CosmicAppletNetworkPlus-symbolic
+StartupNotify=true
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicShrinkable=true
+X-CosmicHoverPopup=Auto
+X-OverflowPriority=10

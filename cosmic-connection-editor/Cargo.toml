@@ -1,0 +1,18 @@
+[package]
+name = "cosmic-connection-editor"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Edits a NetworkManager connection in detail, for COSMIC"
+
+[dependencies]
+i18n-embed-fl.workspace = true
+i18n-embed.workspace = true
+libcosmic = { workspace = true, features = ["tokio", "wayland", "winit"] }
+rust-embed.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+# Same major version as nmrs and the network applet
+zbus = "5.16"

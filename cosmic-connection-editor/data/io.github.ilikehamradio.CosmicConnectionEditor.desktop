@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Connection Editor
+Comment=Edit network connections in detail
+Exec=cosmic-connection-editor %u
+Icon=preferences-system-network
+Terminal=false
+Categories=Settings;HardwareSettings;
+Keywords=network;connection;wifi;ethernet;vpn;wireguard;ip;dns;
+StartupWMClass=io.github.ilikehamradio.CosmicConnectionEditor

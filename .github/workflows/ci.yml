@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: System dependencies
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libdbus-1-dev pkg-config desktop-file-utils
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The ignored tests need a live NetworkManager, keyring and session
+      - name: Tests
+        run: cargo test --workspace --locked
+      - name: Desktop files
+        run: desktop-file-validate data/*.desktop cosmic-connection-editor/data/*.desktop

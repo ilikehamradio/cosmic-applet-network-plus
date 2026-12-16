@@ -1,0 +1,53 @@
+# One build, packaged for every distro: .pkg.tar.zst (Arch, Artix, CachyOS),
+# .deb and .rpm. The binaries need only glibc, libgcc and libxkbcommon, and
+# are built on Ubuntu 24.04, whose glibc is the oldest of the distros served.
+#   VERSION=0.1.0 RELEASE=1 nfpm package -f packaging/nfpm.yaml -p deb
+name: cosmic-applet-network-plus
+arch: amd64
+platform: linux
+version: ${VERSION}
+release: ${RELEASE}
+section: net
+priority: optional
+maintainer: I Like Ham Radio <240007647+ilikehamradio@users.noreply.github.com>
+vendor: ilikehamradio
+homepage: https://github.com/ilikehamradio/cosmic-applet-network-plus
+license: GPL-3.0-only
+description: |-
+  Network+ applet for the COSMIC panel, and cosmic-connection-editor
+  A network applet with Disconnect on every connection, real connection
+  states, working VPN and MFA logins, notifications, connection details,
+  hotspot and mobile broadband; and an editor for a connection's settings.
+  Unofficial: not made or supported by System76.
+
+contents:
+  - src: target/release/cosmic-applet-network-plus
+    dst: /usr/bin/cosmic-applet-network-plus
+    file_info: { mode: 0755 }
+  - src: target/release/cosmic-connection-editor
+    dst: /usr/bin/cosmic-connection-editor
+    file_info: { mode: 0755 }
+  - src: data/io.github.ilikehamradio.CosmicAppletNetworkPlus.desktop
+    dst: /usr/share/applications/io.github.ilikehamradio.CosmicAppletNetworkPlus.desktop
+  - src: cosmic-applet-network-plus/data/icons/scalable/apps/io.github.ilikehamradio.CosmicAppletNetworkPlus-symbolic.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.github.ilikehamradio.CosmicAppletNetworkPlus-symbolic.svg
+  - src: cosmic-connection-editor/data/io.github.ilikehamradio.CosmicConnectionEditor.desktop
+    dst: /usr/share/applications/io.github.ilikehamradio.CosmicConnectionEditor.desktop
+  - src: cosmic-connection-editor/data/nm-connection-editor-shim
+    dst: /usr/share/cosmic-connection-editor/nm-connection-editor
+    file_info: { mode: 0755 }
+  - src: LICENSE
+    dst: /usr/share/licenses/cosmic-applet-network-plus/LICENSE
+
+overrides:
+  archlinux:
+    depends: [glibc, libgcc, libxkbcommon, networkmanager]
+    suggests: [zenity, nm-connection-editor, modemmanager]
+  deb:
+    depends: ["libc6 (>= 2.39)", libgcc-s1, libxkbcommon0, network-manager]
+    recommends: [zenity]
+    suggests: [network-manager-gnome, modemmanager]
+  rpm:
+    depends: [glibc, libgcc, libxkbcommon, NetworkManager]
+    recommends: [zenity]
+    suggests: [nm-connection-editor, ModemManager]
